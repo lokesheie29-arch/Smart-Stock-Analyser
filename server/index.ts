@@ -606,9 +606,12 @@ app.post('/api/refresh-live', async (_req, res) => {
   });
 });
 
-app.get('/api/agent/status', (_req, res) => {
+app.get('/api/agent/status', (req, res) => {
   const hasGatewayKey = Boolean(process.env.AI_GATEWAY_API_KEY);
-  const hasOidc = Boolean(process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL);
+  const headerOidc = req.headers['x-vercel-oidc-token'];
+  const hasOidc = Boolean(
+    process.env.VERCEL_OIDC_TOKEN || (typeof headerOidc === 'string' && headerOidc.length > 0)
+  );
   res.json({
     configured: hasGatewayKey || hasOidc,
     authMode: hasGatewayKey ? 'AI_GATEWAY_API_KEY' : hasOidc ? 'VERCEL_OIDC' : 'unconfigured',
@@ -626,10 +629,15 @@ app.post('/api/agent/chat', async (req, res) => {
     return;
   }
 
+  const headerOidc = req.headers['x-vercel-oidc-token'];
+  if (typeof headerOidc === 'string' && headerOidc.length > 0 && !process.env.VERCEL_OIDC_TOKEN) {
+    process.env.VERCEL_OIDC_TOKEN = headerOidc;
+  }
+
   if (!process.env.AI_GATEWAY_API_KEY && !process.env.VERCEL_OIDC_TOKEN) {
     res.status(400).json({
       error:
-        'Vercel AI Gateway credentials not configured locally. Deploy on Vercel (uses OIDC automatically) or set AI_GATEWAY_API_KEY.',
+        'AI Gateway authentication is missing. In Vercel Dashboard → Project Settings → Security, enable Vercel OIDC (or add AI_GATEWAY_API_KEY in Environment Variables) and redeploy.',
     });
     return;
   }

@@ -103,7 +103,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({
           <div>
             <div className="font-bold">AI Gateway Authentication Required</div>
             <div className="mt-0.5 text-amber-800">
-              On Vercel, OIDC authentication (<code>VERCEL_OIDC_TOKEN</code>) connects automatically after deployment. For local usage, link your Vercel project (`vercel link && vercel env pull`) or set <code>AI_GATEWAY_API_KEY</code>.
+              To enable the AI Stock Analyst on Vercel: open <strong>Vercel Dashboard → AI Gateway → API Keys</strong>, create a key, add <code>AI_GATEWAY_API_KEY</code> in <strong>Project Settings → Environment Variables</strong> (or enable OIDC), and redeploy.
             </div>
           </div>
         </div>
