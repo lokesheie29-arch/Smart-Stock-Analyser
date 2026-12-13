@@ -630,7 +630,7 @@ app.post('/api/agent/chat', async (req, res) => {
   }
 
   const headerOidc = req.headers['x-vercel-oidc-token'];
-  if (typeof headerOidc === 'string' && headerOidc.length > 0 && !process.env.VERCEL_OIDC_TOKEN) {
+  if (typeof headerOidc === 'string' && headerOidc.length > 0) {
     process.env.VERCEL_OIDC_TOKEN = headerOidc;
   }
 
@@ -650,6 +650,14 @@ app.post('/api/agent/chat', async (req, res) => {
       response: res,
       agent,
       uiMessages: messages,
+      onError: (err) => {
+        console.error('[AI Agent Error]', err);
+        if (err instanceof Error) {
+          const status = (err as { statusCode?: number }).statusCode;
+          return status ? `${err.message} (HTTP ${status})` : err.message;
+        }
+        return typeof err === 'string' ? err : 'AI Agent stream failed';
+      },
     });
   } catch (err) {
     if (!res.headersSent) {
