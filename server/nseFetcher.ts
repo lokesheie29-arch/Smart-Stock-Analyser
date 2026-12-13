@@ -1,13 +1,21 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { OHLCVBar } from '../shared/types';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const CACHE_ROOT = process.env.VERCEL
   ? path.join('/tmp', 'smart-stock-cache')
   : path.resolve(process.cwd(), 'server', 'cache');
 const NSE_CACHE_DIR = path.join(CACHE_ROOT, 'nse-daily');
-const BOOTSTRAP_PATH = path.resolve(process.cwd(), 'server', 'data', 'nse-bootstrap.json.gz');
+const BOOTSTRAP_CANDIDATES = [
+  path.resolve(process.cwd(), 'server', 'data', 'nse-bootstrap.json.gz'),
+  path.resolve(__dirname, '..', 'server', 'data', 'nse-bootstrap.json.gz'),
+  path.resolve(__dirname, 'data', 'nse-bootstrap.json.gz'),
+];
 
 const NSE_HEADERS = {
   'User-Agent':
@@ -277,7 +285,16 @@ interface BootstrapPayload {
 
 async function loadBootstrapNseBundles(): Promise<NseDayBundle[]> {
   try {
-    const gz = await fs.readFile(BOOTSTRAP_PATH);
+    let gz: Buffer | null = null;
+    for (const candidate of BOOTSTRAP_CANDIDATES) {
+      try {
+        gz = await fs.readFile(candidate);
+        break;
+      } catch {
+        // try next path
+      }
+    }
+    if (!gz) return [];
     const json = JSON.parse(zlib.gunzipSync(gz).toString('utf8')) as BootstrapPayload;
     const bundles: NseDayBundle[] = json.dates.map((date) => ({
       date,

@@ -201,13 +201,56 @@ function getBenchBars(): OHLCVBar[] {
   );
 }
 
-function stripBarArrays(stock: AnalyzedStock) {
+function r2(n: number): number {
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function slimLatest(l: AnalyzedStock['mtf']['D']['latest']): AnalyzedStock['mtf']['D']['latest'] {
+  return {
+    time: l.time,
+    close: r2(l.close),
+    volume: l.volume,
+    buyTier: l.buyTier,
+    sellTier: l.sellTier,
+    newBuyTier: l.newBuyTier,
+    newSellTier: l.newSellTier,
+    rsiVal: r2(l.rsiVal),
+    adxVal: r2(l.adxVal),
+    ema21: r2(l.ema21),
+    emaFast: r2(l.emaFast),
+    emaSlow: r2(l.emaSlow),
+    dcBreakUp: l.dcBreakUp,
+    dcBreakDown: l.dcBreakDown,
+    psarDir: l.psarDir,
+    psarFlip: l.psarFlip,
+    sqzVal: r2(l.sqzVal),
+    sqzOn: l.sqzOn,
+    sqzOff: l.sqzOff,
+    avgVol: Math.round(l.avgVol),
+    volRatio: r2(l.volRatio),
+    rsScore: r2(l.rsScore),
+    isOutperforming: l.isOutperforming,
+  } as AnalyzedStock['mtf']['D']['latest'];
+}
+
+function stripBarArrays(stock: AnalyzedStock): AnalyzedStock {
   return {
     ...stock,
+    cmp: r2(stock.cmp),
+    chg1D: r2(stock.chg1D),
+    chg1W: r2(stock.chg1W),
+    chg1M: r2(stock.chg1M),
+    chg3M: r2(stock.chg3M),
+    chg6M: r2(stock.chg6M),
+    chg1Y: r2(stock.chg1Y),
+    high52W: r2(stock.high52W),
+    low52W: r2(stock.low52W),
+    distFrom52H: r2(stock.distFrom52H),
+    bullScore: r2(stock.bullScore),
     mtf: {
-      D: { ...stock.mtf.D, bars: [] },
-      W: { ...stock.mtf.W, bars: [] },
-      M: { ...stock.mtf.M, bars: [] },
+      D: { ...stock.mtf.D, prevClose: r2(stock.mtf.D.prevClose), chgPct: r2(stock.mtf.D.chgPct), latest: slimLatest(stock.mtf.D.latest), bars: [] },
+      W: { ...stock.mtf.W, prevClose: r2(stock.mtf.W.prevClose), chgPct: r2(stock.mtf.W.chgPct), latest: slimLatest(stock.mtf.W.latest), bars: [] },
+      M: { ...stock.mtf.M, prevClose: r2(stock.mtf.M.prevClose), chgPct: r2(stock.mtf.M.chgPct), latest: slimLatest(stock.mtf.M.latest), bars: [] },
     },
   };
 }
@@ -371,6 +414,35 @@ function computeScreenerResponse(params: StrategyParams, asOfDate?: string) {
   const subSectors = buildSubSectorHeatmap(fullStocks);
   const breadth = buildMarketBreadth(fullStocks);
 
+  // Keep all mapped/custom stocks plus active NSE EQ signal/shocker/reversal movers
+  // so response JSON always stays safely under Vercel's 4.5 MB limit.
+  const isScreenerActive = (s: AnalyzedStock) => {
+    if (s.sector !== 'NSE Listed') return true;
+    const d = s.mtf.D;
+    const w = s.mtf.W;
+    const m = s.mtf.M;
+    return (
+      (d.latest.ema21 > d.latest.emaSlow &&
+        d.latest.close > d.latest.ema21 &&
+        d.latest.volRatio > 4 &&
+        d.chgPct > 0) ||
+      d.latest.volRatio > 2 ||
+      w.latest.volRatio > 2 ||
+      d.chgPct > 4 ||
+      w.chgPct > 12.5 ||
+      m.chgPct > 25 ||
+      100 + d.latest.rsScore > 100 ||
+      100 + w.latest.rsScore > 100 ||
+      d.reversal !== null ||
+      w.reversal !== null ||
+      d.latest.buyTier >= 2 ||
+      d.latest.dcBreakUp ||
+      d.latest.sqzOn
+    );
+  };
+
+  const compactStocks = fullStocks.filter(isScreenerActive).map(stripBarArrays);
+
   return {
     asOfDate: effectiveDate,
     availableDates,
@@ -381,7 +453,7 @@ function computeScreenerResponse(params: StrategyParams, asOfDate?: string) {
     indices,
     sectors,
     subSectors,
-    stocks: fullStocks.map(stripBarArrays),
+    stocks: compactStocks,
   };
 }
 
