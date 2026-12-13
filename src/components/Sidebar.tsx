@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Bell,
   BookOpen,
+  Bot,
   Calculator,
   Code2,
   Compass,
@@ -16,6 +17,7 @@ import { BrandLogo } from './BrandLogo';
 
 export type NavPage =
   | 'overview'
+  | 'ai'
   | 'outlook'
   | 'longterm'
   | 'screens'
@@ -102,6 +104,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className="space-y-0.5">
               {navBtn('overview', 'MTF Overview', <LayoutGrid className="h-4 w-4" />)}
+              {navBtn('ai', 'AI Stock Analyst', <Bot className="h-4 w-4" />, 'AI')}
               {navBtn('strategy', 'Pine Parameters', <SlidersHorizontal className="h-4 w-4" />)}
             </div>
           </div>

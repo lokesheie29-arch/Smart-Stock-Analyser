@@ -18,6 +18,7 @@ import {
 import { LongTermModule } from './components/LongTermModule';
 import { ScreensModule } from './components/ScreensModule';
 import { TrendReversalModule } from './components/TrendReversalModule';
+import { AiAnalystModule } from './components/AiAnalystModule';
 import { StockAlertsModule } from './components/StockAlertsModule';
 import { StrategyParamsModule } from './components/StrategyParamsModule';
 import { CalculatorsModule, HelpGuideModule } from './components/ResourcesModule';
@@ -333,6 +334,13 @@ export function App() {
                   onSelectSymbol={setSelectedSymbol}
                   onAddCustomTicker={handleAddCustomTicker}
                   onJumpToScreens={() => setActivePage('screens')}
+                />
+              )}
+
+              {activePage === 'ai' && (
+                <AiAnalystModule
+                  asOfDate={asOfDate}
+                  onSelectSymbol={setSelectedSymbol}
                 />
               )}
 

@@ -19,6 +19,8 @@ import {
 } from './nseFetcher';
 import { NseDailyScheduler } from './scheduler';
 import { fetchYahooDailyBars, readCachedSeries } from './yahooFetcher';
+import { pipeAgentUIStreamToResponse } from 'ai';
+import { createStockAnalystAgent } from './aiAgent';
 
 const app = express();
 app.use(cors());
@@ -530,6 +532,50 @@ app.post('/api/refresh-live', async (_req, res) => {
     scheduler: state,
     snapshot: evaluateScreener(DEFAULT_STRATEGY_PARAMS),
   });
+});
+
+app.get('/api/agent/status', (_req, res) => {
+  const hasGatewayKey = Boolean(process.env.AI_GATEWAY_API_KEY);
+  const hasOidc = Boolean(process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL);
+  res.json({
+    configured: hasGatewayKey || hasOidc,
+    authMode: hasGatewayKey ? 'AI_GATEWAY_API_KEY' : hasOidc ? 'VERCEL_OIDC' : 'unconfigured',
+    model: process.env.AI_GATEWAY_MODEL || 'google/gemini-2.5-flash',
+  });
+});
+
+app.post('/api/agent/chat', async (req, res) => {
+  const { messages, asOfDate } = req.body as {
+    messages?: unknown[];
+    asOfDate?: string;
+  };
+  if (!Array.isArray(messages)) {
+    res.status(400).json({ error: 'messages array is required' });
+    return;
+  }
+
+  if (!process.env.AI_GATEWAY_API_KEY && !process.env.VERCEL_OIDC_TOKEN) {
+    res.status(400).json({
+      error:
+        'Vercel AI Gateway credentials not configured locally. Deploy on Vercel (uses OIDC automatically) or set AI_GATEWAY_API_KEY.',
+    });
+    return;
+  }
+
+  try {
+    const agent = createStockAnalystAgent(() =>
+      evaluateScreener(DEFAULT_STRATEGY_PARAMS, asOfDate)
+    );
+    await pipeAgentUIStreamToResponse({
+      response: res,
+      agent,
+      uiMessages: messages,
+    });
+  } catch (err) {
+    if (!res.headersSent) {
+      res.status(500).json({ error: (err as Error).message || 'AI Agent failed' });
+    }
+  }
 });
 
 const distDir = path.resolve(process.cwd(), 'dist');
