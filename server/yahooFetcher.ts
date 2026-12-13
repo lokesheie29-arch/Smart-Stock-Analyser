@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { OHLCVBar } from '../shared/types';
 
-const CACHE_DIR = path.resolve(process.cwd(), 'server', 'cache');
+const CACHE_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'smart-stock-cache')
+  : path.resolve(process.cwd(), 'server', 'cache');
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 interface CachedSeries {

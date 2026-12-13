@@ -176,7 +176,8 @@ async function initStore() {
 }
 
 const scheduler = new NseDailyScheduler(async () => {
-  const syncRes = await syncRecentNseDays(120);
+  const daysBack = process.env.VERCEL ? 7 : 120;
+  const syncRes = await syncRecentNseDays(daysBack);
   const allBundles = await loadAllCachedNseBundles();
   const { stocksUpdated, indicesUpdated } = applyNseBundlesToStores(allBundles);
 
@@ -506,6 +507,11 @@ app.post('/api/scheduler/toggle', async (req, res) => {
   res.json(next);
 });
 
+app.get('/api/cron/nse-sync', async (_req, res) => {
+  const state = await scheduler.runNow('Scheduled 5:00 PM IST Cron sync');
+  res.json({ ok: state.lastStatus !== 'error', scheduler: state });
+});
+
 app.post('/api/refresh-nse', async (_req, res) => {
   const state = await scheduler.runNow('Manual NSE sync');
   res.json({
@@ -527,7 +533,7 @@ app.post('/api/refresh-live', async (_req, res) => {
 });
 
 const distDir = path.resolve(process.cwd(), 'dist');
-if (fs.existsSync(distDir)) {
+if (!process.env.VERCEL && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
@@ -535,12 +541,29 @@ if (fs.existsSync(distDir)) {
   });
 }
 
+let readyPromise: Promise<void> | null = null;
+
+export function ensureAppReady(): Promise<void> {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      await initStore();
+      const latestNse =
+        cachedBundles.length > 0 ? cachedBundles[cachedBundles.length - 1].date : null;
+      await scheduler.init(latestNse, cachedBundles.length);
+    })();
+  }
+  return readyPromise;
+}
+
 const PORT = Number(process.env.PORT) || 3001;
 
-initStore().then(async () => {
-  await scheduler.init();
-  app.listen(PORT, () => {
-    console.log(`Smart Stock Analyser API running on http://localhost:${PORT}`);
-    console.log(`NSE Scheduler: ${scheduler.getState().scheduleLabel}`);
+if (!process.env.VERCEL) {
+  ensureAppReady().then(() => {
+    app.listen(PORT, () => {
+      console.log(`Smart Stock Analyser API running on http://localhost:${PORT}`);
+      console.log(`NSE Scheduler: ${scheduler.getState().scheduleLabel}`);
+    });
   });
-});
+}
+
+export default app;

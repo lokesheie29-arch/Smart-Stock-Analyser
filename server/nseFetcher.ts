@@ -3,7 +3,11 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { OHLCVBar } from '../shared/types';
 
-const NSE_CACHE_DIR = path.resolve(process.cwd(), 'server', 'cache', 'nse-daily');
+const CACHE_ROOT = process.env.VERCEL
+  ? path.join('/tmp', 'smart-stock-cache')
+  : path.resolve(process.cwd(), 'server', 'cache');
+const NSE_CACHE_DIR = path.join(CACHE_ROOT, 'nse-daily');
+const BOOTSTRAP_PATH = path.resolve(process.cwd(), 'server', 'data', 'nse-bootstrap.json.gz');
 
 const NSE_HEADERS = {
   'User-Agent':
@@ -262,23 +266,91 @@ export async function fetchNseDayBundle(dateStr: string): Promise<NseDayBundle |
   }
 }
 
-export async function loadAllCachedNseBundles(): Promise<NseDayBundle[]> {
+interface BootstrapPayload {
+  dates: string[];
+  equities: Record<string, Array<[number, number, number, number, number] | null>>;
+  indices: Record<
+    string,
+    { pe?: number; rows: Array<[number, number, number, number, number] | null> }
+  >;
+}
+
+async function loadBootstrapNseBundles(): Promise<NseDayBundle[]> {
   try {
-    const files = await fs.readdir(NSE_CACHE_DIR);
-    const jsonFiles = files.filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
-    const bundles: NseDayBundle[] = [];
-    for (const file of jsonFiles) {
-      try {
-        const raw = await fs.readFile(path.join(NSE_CACHE_DIR, file), 'utf8');
-        bundles.push(JSON.parse(raw) as NseDayBundle);
-      } catch {
-        // skip corrupted cache file
+    const gz = await fs.readFile(BOOTSTRAP_PATH);
+    const json = JSON.parse(zlib.gunzipSync(gz).toString('utf8')) as BootstrapPayload;
+    const bundles: NseDayBundle[] = json.dates.map((date) => ({
+      date,
+      equities: {},
+      indices: {},
+    }));
+
+    for (const [sym, rows] of Object.entries(json.equities)) {
+      for (let i = 0; i < rows.length; i++) {
+        const tuple = rows[i];
+        if (!tuple || !bundles[i]) continue;
+        bundles[i].equities[sym] = {
+          symbol: sym,
+          series: 'EQ',
+          bar: {
+            time: bundles[i].date,
+            open: tuple[0],
+            high: tuple[1],
+            low: tuple[2],
+            close: tuple[3],
+            volume: tuple[4],
+          },
+        };
       }
     }
+
+    for (const [sym, info] of Object.entries(json.indices)) {
+      for (let i = 0; i < info.rows.length; i++) {
+        const tuple = info.rows[i];
+        if (!tuple || !bundles[i]) continue;
+        bundles[i].indices[sym] = {
+          indexName: sym,
+          pe: i === info.rows.length - 1 ? info.pe : undefined,
+          bar: {
+            time: bundles[i].date,
+            open: tuple[0],
+            high: tuple[1],
+            low: tuple[2],
+            close: tuple[3],
+            volume: tuple[4],
+          },
+        };
+      }
+    }
+
     return bundles;
   } catch {
     return [];
   }
+}
+
+export async function loadAllCachedNseBundles(): Promise<NseDayBundle[]> {
+  const byDate = new Map<string, NseDayBundle>();
+  const bootstrap = await loadBootstrapNseBundles();
+  for (const b of bootstrap) byDate.set(b.date, b);
+
+  try {
+    const files = await fs.readdir(NSE_CACHE_DIR);
+    const jsonFiles = files.filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+    for (const file of jsonFiles) {
+      try {
+        const raw = await fs.readFile(path.join(NSE_CACHE_DIR, file), 'utf8');
+        const parsed = JSON.parse(raw) as NseDayBundle;
+        byDate.set(parsed.date, parsed);
+      } catch {
+        // skip corrupted cache file
+      }
+    }
+  } catch {
+    // ignore missing local dir (e.g. cold Vercel /tmp)
+  }
+
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function getIstDateString(date = new Date()): string {

@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getIstClockParts } from './nseFetcher';
 
-const STATE_PATH = path.resolve(process.cwd(), 'server', 'cache', 'nse-scheduler-state.json');
+const STATE_PATH = process.env.VERCEL
+  ? path.join('/tmp', 'smart-stock-cache', 'nse-scheduler-state.json')
+  : path.resolve(process.cwd(), 'server', 'cache', 'nse-scheduler-state.json');
 
 export interface SchedulerState {
   enabled: boolean;
@@ -62,8 +64,26 @@ export class NseDailyScheduler {
     this.onTrigger = onTrigger;
   }
 
-  async init() {
+  async init(initialLatestNseDate?: string | null, initialDateCount = 0) {
     await this.loadState();
+
+    if (initialLatestNseDate && (!this.state.latestNseDate || initialLatestNseDate > this.state.latestNseDate)) {
+      this.state.latestNseDate = initialLatestNseDate;
+      this.state.totalSyncedDates = Math.max(this.state.totalSyncedDates, initialDateCount);
+      if (this.state.lastStatus === 'idle') {
+        this.state.lastStatus = 'success';
+        this.state.lastSummary = `NSE EOD loaded up to ${initialLatestNseDate} (${initialDateCount} sessions)`;
+      }
+    }
+
+    if (process.env.VERCEL) {
+      this.state.scheduleLabel = 'Vercel Cron 05:00 PM IST (11:30 UTC)';
+      this.state.nextRunAt = this.state.enabled
+        ? new Date(computeNext5PmIstMs()).toISOString()
+        : null;
+      return;
+    }
+
     this.scheduleNext();
 
     // Catch-up sync on startup if past 5:00 PM IST on a weekday or never synced
